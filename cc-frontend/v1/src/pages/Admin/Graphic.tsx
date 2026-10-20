@@ -20,16 +20,31 @@ import { Upload, Download, Palette } from "lucide-react";
 import Logo from "@/components/Logo";
 import { domToPng } from "modern-screenshot";
 import { Spinner } from "@/components/ui/shadcn-io/spinner";
+import { fetchProxiedImage } from "@/services/api";
+import { Switch } from "@/components/ui/switch";
+import RankChange from "@/components/RankChange";
+import { isStoredPicture } from "@/lib/images";
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || "https://api.collegecounter.org/v1";
+// Data, blob, same-origin and CDN pictures can be drawn into the export
+// directly. Compare whole origins: a host merely containing the site's (like
+// img.collegecounter.org) is a different origin.
+function needsProxy(url: string) {
+  if (url.startsWith("data:") || url.startsWith("blob:")) return false;
+  if (isStoredPicture(url)) return false;
+  try {
+    return new URL(url, window.location.href).origin !== window.location.origin;
+  } catch {
+    return true;
+  }
+}
 
 function Graphic() {
   const [backgroundImage, setBackgroundImage] = useState<string>("");
   const [seasonFilter, setSeasonFilter] = useState<string | undefined>(
     import.meta.env.VITE_CURRENT_SEASON_ID || undefined,
   );
-  const [rankingWeekFilter, setRankingWeekFilter] = useState<
+  // The week picked in the dropdown; until one is picked, the newest week
+  const [pickedRankingWeek, setPickedRankingWeek] = useState<
     string | undefined
   >(undefined);
   const [titleText, setTitleText] = useState("TOP 10 TEAMS");
@@ -37,28 +52,16 @@ function Graphic() {
   const [titleColor, setTitleColor] = useState("#ffffff");
   const [teamTextColor, setTeamTextColor] = useState("#ffffff");
   const [backgroundColor, setBackgroundColor] = useState("rgba(0, 0, 0, 0.7)");
+  const [showRankChange, setShowRankChange] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  // Helper function to proxy external images through backend
-  const getProxiedImageUrl = (originalUrl: string) => {
-    if (!originalUrl) return "";
-
-    // If it's already a data URL or blob, return as-is
-    if (originalUrl.startsWith("data:") || originalUrl.startsWith("blob:")) {
-      return originalUrl;
-    }
-
-    // If it's a local URL, return as-is
-    if (
-      originalUrl.startsWith("/") ||
-      originalUrl.includes(window.location.host)
-    ) {
-      return originalUrl;
-    }
-    return `${API_BASE_URL}/proxy/image/?url=${encodeURIComponent(originalUrl)}`;
-  };
+  // Blob URLs of external pictures fetched through the backend proxy, keyed
+  // by original URL
+  const [proxiedPictures, setProxiedPictures] = useState<
+    Record<string, string>
+  >({});
 
   // Get available seasons
   const { data: seasonsData } = usePublicSeasons({
@@ -80,17 +83,7 @@ function Graphic() {
     },
   );
 
-  // Auto-select the most recent ranking week when rankings are loaded
-  useEffect(() => {
-    if (
-      rankingsData?.results &&
-      rankingsData.results.length > 0 &&
-      !rankingWeekFilter
-    ) {
-      const mostRecentRanking = rankingsData.results[0];
-      setRankingWeekFilter(mostRecentRanking.id);
-    }
-  }, [rankingsData, rankingWeekFilter]);
+  const rankingWeekFilter = pickedRankingWeek ?? rankingsData?.results[0]?.id;
 
   // Determine if we're showing current rankings or a specific ranking snapshot
   const isCurrentRankings =
@@ -129,6 +122,37 @@ function Graphic() {
       enabled: !isCurrentRankings && !!rankingWeekFilter,
     });
 
+  // Ranking to measure rank changes against, as on the rankings page: the
+  // week before the selected one, or the latest week for live rankings
+  const previousRankingId = (() => {
+    const rankings = rankingsData?.results ?? [];
+    if (isCurrentRankings) return rankings[0]?.id;
+    const index = rankings.findIndex(
+      (ranking) => ranking.id === rankingWeekFilter,
+    );
+    return index >= 0 ? rankings[index + 1]?.id : undefined;
+  })();
+
+  const { data: previousRankingData } = usePublicRankingItems(
+    {
+      ranking_id: previousRankingId || "",
+      page: 1,
+      page_size: 1000, // Get all teams for comparison
+      sort: "rank" as const,
+      order: "asc" as const,
+    },
+    {
+      enabled: showRankChange && !!previousRankingId,
+    },
+  );
+
+  const previousRanks: Record<string, number> = Object.fromEntries(
+    (previousRankingData?.results ?? []).map((item) => [
+      item.team.id,
+      item.rank,
+    ]),
+  );
+
   // Use the appropriate data source
   const isLoading = isCurrentRankings ? isLoadingCurrent : isLoadingHistorical;
 
@@ -138,7 +162,7 @@ function Graphic() {
       return currentData.results;
     } else if (!isCurrentRankings && historicalData?.results) {
       // For historical data, transform ranking items to team-like objects
-      return historicalData.results.map((item: any) => ({
+      return historicalData.results.map((item) => ({
         id: item.team.id,
         name: item.team.name,
         picture: item.team.picture,
@@ -148,6 +172,48 @@ function Graphic() {
     }
     return [];
   })();
+
+  // External pictures go through the backend proxy so the PNG export can draw
+  // them. The proxy needs the auth token, which an <img src> can't send, so
+  // fetch each one and show it from a blob URL.
+  const externalPictures = topTeams
+    .map((team) => team.picture)
+    .filter((picture): picture is string => !!picture && needsProxy(picture));
+  const externalPicturesKey = externalPictures.join("\n");
+
+  useEffect(() => {
+    let cancelled = false;
+    const objectUrls: string[] = [];
+    Promise.all(
+      externalPictures.map(async (picture) => {
+        try {
+          const objectUrl = URL.createObjectURL(
+            await fetchProxiedImage(picture),
+          );
+          objectUrls.push(objectUrl);
+          return [picture, objectUrl] as const;
+        } catch (error) {
+          console.error("Error proxying picture:", picture, error);
+          return null;
+        }
+      }),
+    ).then((entries) => {
+      if (!cancelled) {
+        setProxiedPictures(
+          Object.fromEntries(entries.filter((entry) => entry !== null)),
+        );
+      }
+    });
+    return () => {
+      cancelled = true;
+      objectUrls.forEach((objectUrl) => URL.revokeObjectURL(objectUrl));
+    };
+    // externalPicturesKey stands in for externalPictures, a new array each render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalPicturesKey]);
+
+  const pictureSrc = (picture: string) =>
+    needsProxy(picture) ? proxiedPictures[picture] : picture;
 
   const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -322,7 +388,7 @@ function Graphic() {
                 <Label htmlFor="rankingWeek">Ranking Week</Label>
                 <Select
                   value={rankingWeekFilter}
-                  onValueChange={setRankingWeekFilter}
+                  onValueChange={setPickedRankingWeek}
                 >
                   <SelectTrigger id="rankingWeek">
                     <SelectValue placeholder="Select a week" />
@@ -400,6 +466,18 @@ function Graphic() {
                   placeholder="rgba(0, 0, 0, 0.7)"
                 />
               </div>
+
+              {/* Rank Change Arrows */}
+              <div className="flex items-center space-x-2">
+                <Switch
+                  id="show-rank-change"
+                  checked={showRankChange}
+                  onCheckedChange={setShowRankChange}
+                />
+                <Label htmlFor="show-rank-change">
+                  Show rank change since previous week
+                </Label>
+              </div>
             </CardContent>
           </Card>
         </div>
@@ -467,9 +545,9 @@ function Graphic() {
                           <span className="w-8 text-center text-2xl font-bold">
                             {index + 1}
                           </span>
-                          {team.picture && (
+                          {team.picture && pictureSrc(team.picture) && (
                             <img
-                              src={getProxiedImageUrl(team.picture)}
+                              src={pictureSrc(team.picture)}
                               alt={team.name}
                               className="h-12 w-12 rounded object-cover"
                               crossOrigin="anonymous"
@@ -486,8 +564,18 @@ function Graphic() {
                             )}
                           </div>
                         </div>
-                        <div className="bg-secondary shadow-secondary/30 rounded-md px-2 py-1 font-mono text-xl shadow-xl">
-                          {Math.round(team.elo)}
+                        <div className="flex items-center gap-3">
+                          {showRankChange &&
+                            previousRanks[team.id] !== undefined && (
+                              <RankChange
+                                change={previousRanks[team.id] - (index + 1)}
+                                className="text-2xl"
+                                iconClassName="h-6 w-6"
+                              />
+                            )}
+                          <div className="bg-secondary shadow-secondary/30 rounded-md px-2 py-1 font-mono text-xl shadow-xl">
+                            {Math.round(team.elo)}
+                          </div>
                         </div>
                       </div>
                     ))}

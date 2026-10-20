@@ -192,6 +192,24 @@ Create a `.env` file in the project root (for Docker) or set these variables in 
 - `DISCORD_WEBHOOK_URL` - Discord webhook for notifications
 - `GOOGLE_APPLICATION_CREDENTIALS` - Path to Firebase service account JSON
 
+#### Image storage (production)
+
+Team, player and event pictures are stored in an S3-compatible bucket (AWS S3 or DigitalOcean Spaces) behind a CDN, resized to 64/128/256/512px WebP. Without these, picture uploads return 503 and pictures stay at their original URLs.
+
+- `IMAGE_STORAGE_BUCKET` - Bucket name, e.g. `collegecounter-images`
+- `IMAGE_CDN_BASE_URL` - Public URL the bucket is served from, e.g. `https://img.collegecounter.org`
+- `IMAGE_STORAGE_REGION` - Bucket region (default `us-east-1`)
+- `IMAGE_STORAGE_ENDPOINT_URL` - Only for DigitalOcean Spaces, e.g. `https://nyc3.digitaloceanspaces.com`
+- `IMAGE_STORAGE_ACL` - `public-read` for DigitalOcean Spaces (its CDN only serves public files); leave empty for AWS
+- `IMAGE_AWS_ACCESS_KEY_ID`, `IMAGE_AWS_SECRET_ACCESS_KEY` - Key that can read and write the bucket
+
+#### Off-site backups (production)
+
+- `BACKUP_S3_URI` - Where each daily dump is copied, e.g. `s3://collegecounter-db-backups/`. Unset keeps dumps on the server only.
+- `BACKUP_AWS_ACCESS_KEY_ID`, `BACKUP_AWS_SECRET_ACCESS_KEY` - Key that can only upload (`s3:PutObject`) to that bucket
+- `BACKUP_AWS_REGION` - Bucket region (default `us-east-1`)
+- `DISCORD_ALERTS_WEBHOOK_URL` - Also receives backup failures
+
 ### Example .env file
 
 ```env
@@ -260,6 +278,26 @@ python manage.py runserver
 psql -h localhost -U ccdev -d cc
 ```
 
+### Public API docs
+
+The public API (`/v1/public/...`) is documented with OpenAPI. Swagger UI is at
+[api.collegecounter.org/v1/public/docs/](https://api.collegecounter.org/v1/public/docs/)
+(locally, `http://localhost:8000/v1/public/docs/`), and the raw schema at
+`/v1/public/schema/`. The admin API isn't documented.
+
+Each public view's parameters and response shape are described in
+`cc/public_schema.py`. The tests check real responses against it, and check
+that the committed `openapi.yaml` is what the code generates, so API changes
+show up in PR diffs. After changing a public endpoint, update
+`cc/public_schema.py`, bump `API_VERSION` in `v1/settings.py` (minor for
+additions, major for changes that break clients; CI fails a PR that changes
+`openapi.yaml` without a bump), and regenerate:
+
+```bash
+cd cc-backend/v1
+uv run python manage.py spectacular --validate --fail-on-warn --file openapi.yaml
+```
+
 ### Frontend
 
 ```bash
@@ -299,6 +337,36 @@ docker-compose logs -f [service_name]
 # Rebuild specific service
 docker-compose up --build [service_name]
 ```
+
+### Deploying
+
+On the droplet, `scripts/deploy-prod.sh` pulls `main` and rebuilds with the
+commit baked into the images. The site footer shows it (`build 8f03a25`), as
+do the API docs' version (`1.0.0+8f03a25`) and
+`https://api.collegecounter.org/v1/public/version`, so you can check what's
+running. The script waits for that endpoint to report the new commit and
+fails, printing the backend's logs, if it doesn't within ~2 minutes. A plain `docker compose up --build` works too, but shows `dev`
+instead of the commit.
+
+### Backups
+
+The `db-backup` service dumps the database daily at 09:00 UTC to `./backups` (newest 14 kept) and, with `BACKUP_S3_URI` set, copies each dump off the server. The off-site key can only upload, so the server can't delete anything there, and with bucket versioning on, an overwrite keeps the old version. Retention is the bucket's lifecycle rule (90 days for current versions, 7 for overwritten ones). Failures post to `DISCORD_ALERTS_WEBHOOK_URL`, and the service shows `unhealthy` if no dump or off-site copy succeeded in 26 hours.
+
+```bash
+# Back up now (do this before deploys with migrations)
+docker compose run --rm db-backup once
+```
+
+To restore, use admin credentials on your own machine (the server's key can't list or download):
+
+```bash
+aws s3 ls s3://collegecounter-db-backups/
+aws s3 cp s3://collegecounter-db-backups/cc_2026-10-17T0900Z.sql.gz .
+gunzip -k cc_2026-10-17T0900Z.sql.gz
+./load_db.sh cc_2026-10-17T0900Z.sql   # file mode; piped mode eats the first byte
+```
+
+Add `--endpoint-url https://<region>.digitaloceanspaces.com` to the `aws` commands for Spaces.
 
 ## Project Structure
 

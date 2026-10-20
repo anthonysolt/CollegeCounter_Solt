@@ -1,11 +1,13 @@
 import { Label } from "@/components/ui/label";
 import { useState, useEffect, useMemo } from "react";
+import { useNavigate } from "react-router";
 import TeamRankingComponent from "./TeamRankingComponent";
 import InfiniteScroll from "react-infinite-scroll-component";
 import PlayerRankingComponent from "./PlayerRankingComponent";
 import {
-  usePublicPlayers,
-  usePublicTeams,
+  useInfinitePublicPlayers,
+  useInfinitePublicRankingItems,
+  useInfinitePublicTeams,
   usePublicSeasons,
   usePublicRankings,
   usePublicRankingItems,
@@ -19,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
+import type { PublicTeam } from "@/services/api";
 
 function Rankings() {
   const [seasonFilter, setSeasonFilter] = useState<string | undefined>(
@@ -41,13 +44,17 @@ function Rankings() {
   const [rankingType, setRankingType] = useState(
     getInitialRankingType() || "team",
   );
-  window.location.hash = rankingType;
+  // Replace rather than push, so the hash doesn't add a Back-button step
+  const navigate = useNavigate();
+  useEffect(() => {
+    navigate({ hash: rankingType }, { replace: true });
+  }, [rankingType, navigate]);
 
   return (
     <div className="app-container mx-4 flex justify-center">
-      <div className="rankings w-full max-w-[1000px] justify-center">
+      <div className="rankings w-full max-w-[1000px] min-w-0 justify-center">
         <div className="flex justify-center">
-          <div className="my-4 flex h-12 w-[500px] rounded-xl border-2">
+          <div className="my-4 flex h-12 w-full max-w-[500px] rounded-xl border-2">
             <div
               onClick={() => setRankingType("team")}
               className={`group flex flex-1 items-center justify-center rounded-lg ${rankingType === "team" ? "bg-muted" : "cursor-pointer"}`}
@@ -98,7 +105,7 @@ function Rankings() {
         </div>
 
         <div className="mt-2 flex w-full">
-          <div className="flex-4 space-y-3">
+          <div className="min-w-0 flex-4 space-y-3">
             {rankingType === "player" ? (
               <PlayerRankingBody seasonFilter={seasonFilter} />
             ) : (
@@ -121,14 +128,19 @@ interface RankingBodyProps {
   rankingWeekFilter?: string;
 }
 
+// A team row in the rankings list, from either live ELO or a ranking snapshot
+type RankedTeam = Pick<
+  PublicTeam,
+  "id" | "name" | "picture" | "school_name" | "elo"
+> & {
+  rank?: number;
+  currentRank: number;
+};
+
 function TeamRankingBody({
   seasonFilter,
   rankingWeekFilter,
 }: RankingBodyProps) {
-  const [page, setPage] = useState(1);
-  const [teams, setTeams] = useState<any[]>([]);
-  const [hasMore, setHasMore] = useState(true);
-
   // Determine if we're showing current rankings or a specific ranking snapshot
   const isCurrentRankings =
     !rankingWeekFilter || rankingWeekFilter === "current";
@@ -137,7 +149,6 @@ function TeamRankingBody({
   const currentRankingsParams = {
     sort: "elo" as const,
     order: "desc" as const,
-    page,
     page_size: 20,
     ...(seasonFilter &&
       seasonFilter !== "all_seasons" && { season_id: seasonFilter }),
@@ -146,7 +157,6 @@ function TeamRankingBody({
   // Query for historical ranking data
   const historicalRankingsParams = {
     ranking_id: rankingWeekFilter || "",
-    page,
     page_size: 20,
     sort: "rank" as const,
     order: "asc" as const,
@@ -203,85 +213,57 @@ function TeamRankingBody({
   );
 
   // Fetch current team data
-  const {
-    data: currentData,
-    isLoading: isLoadingCurrent,
-    error: currentError,
-  } = usePublicTeams(currentRankingsParams, {
-    staleTime: 1000 * 60 * 5,
-    keepPreviousData: true,
+  const currentQuery = useInfinitePublicTeams(currentRankingsParams, {
     enabled: isCurrentRankings,
   });
 
   // Fetch historical ranking items
-  const {
-    data: historicalData,
-    isLoading: isLoadingHistorical,
-    error: historicalError,
-  } = usePublicRankingItems(historicalRankingsParams, {
-    staleTime: 1000 * 60 * 5,
-    keepPreviousData: true,
-    enabled: !isCurrentRankings && !!rankingWeekFilter,
-  });
+  const historicalQuery = useInfinitePublicRankingItems(
+    historicalRankingsParams,
+    { enabled: !isCurrentRankings },
+  );
 
   // Use the appropriate data source
-  const data = isCurrentRankings ? currentData : historicalData;
-  const isLoading = isCurrentRankings ? isLoadingCurrent : isLoadingHistorical;
-  const error = isCurrentRankings ? currentError : historicalError;
-
-  // Reset pagination when filters change
-  useEffect(() => {
-    setPage(1);
-    setTeams([]);
-    setHasMore(true);
-  }, [seasonFilter, rankingWeekFilter]);
+  const { isLoading, error, hasNextPage, isFetchingNextPage, fetchNextPage } =
+    isCurrentRankings ? currentQuery : historicalQuery;
 
   // Create a map of previous rankings for quick lookup
   const previousRankingsMap = useMemo(() => {
     if (!previousRankingData?.results) return {};
 
     const map: { [teamId: string]: number } = {};
-    previousRankingData.results.forEach((item: any) => {
+    previousRankingData.results.forEach((item) => {
       map[item.team.id] = item.rank;
     });
     return map;
   }, [previousRankingData]);
 
-  // Update teams when data changes
-  useEffect(() => {
-    if (data?.results) {
-      let processedResults;
-
-      if (isCurrentRankings) {
-        // For current rankings, use team data directly
-        processedResults = data.results.map((team: any, index: number) => ({
-          ...team,
-          currentRank: index + 1 + (page - 1) * 20, // Calculate current rank based on position
-        }));
-      } else {
-        // For historical rankings, extract team data from ranking items
-        processedResults = data.results.map((item: any) => ({
-          id: item.team.id,
-          name: item.team.name,
-          picture: item.team.picture,
-          school_name: item.team.school_name,
-          elo: item.elo, // Use historical ELO from ranking
-          rank: item.rank, // Historical rank
-          currentRank: item.rank, // For historical data, current rank is the historical rank
-        }));
-      }
-
-      setTeams((prevTeams) =>
-        page === 1 ? processedResults : [...prevTeams, ...processedResults],
-      );
-      setHasMore(processedResults.length > 0 && processedResults.length === 20);
+  const teams: RankedTeam[] = useMemo(() => {
+    if (isCurrentRankings) {
+      // For current rankings, use team data directly
+      const results =
+        currentQuery.data?.pages.flatMap((page) => page.results) ?? [];
+      return results.map((team, index) => ({
+        ...team,
+        currentRank: index + 1,
+      }));
     }
-  }, [data, page, isCurrentRankings]);
+    // For historical rankings, extract team data from ranking items
+    const results =
+      historicalQuery.data?.pages.flatMap((page) => page.results) ?? [];
+    return results.map((item) => ({
+      id: item.team.id,
+      name: item.team.name,
+      picture: item.team.picture,
+      school_name: item.team.school_name,
+      elo: item.elo, // Use historical ELO from ranking
+      rank: item.rank, // Historical rank
+      currentRank: item.rank, // For historical data, current rank is the historical rank
+    }));
+  }, [isCurrentRankings, currentQuery.data, historicalQuery.data]);
 
   const loadMoreTeams = () => {
-    if (!isLoading && hasMore) {
-      setPage((prevPage) => prevPage + 1);
-    }
+    if (!isFetchingNextPage) fetchNextPage();
   };
 
   if (error) return <div>Error loading teams</div>;
@@ -289,7 +271,7 @@ function TeamRankingBody({
   return (
     <InfiniteScroll
       dataLength={teams.length}
-      hasMore={hasMore}
+      hasMore={isLoading || !!hasNextPage}
       next={loadMoreTeams}
       loader={
         <div className="flex h-10 justify-center">
@@ -328,46 +310,28 @@ function TeamRankingBody({
 }
 
 function PlayerRankingBody({ seasonFilter }: RankingBodyProps) {
-  const [page, setPage] = useState(1);
-  const [players, setPlayers] = useState<any[]>([]);
-  const [hasMore, setHasMore] = useState(true);
-
   // Build query params with filters
   const queryParams = {
     sort: "elo" as const,
     order: "desc" as const,
-    page,
     page_size: 20,
     ...(seasonFilter &&
       seasonFilter !== "all_seasons" && { season_id: seasonFilter }),
   };
 
-  const { data, isLoading, error } = usePublicPlayers(queryParams, {
-    staleTime: 1000 * 60 * 5,
-    keepPreviousData: true,
-  });
+  const {
+    data,
+    isLoading,
+    error,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+  } = useInfinitePublicPlayers(queryParams);
 
-  // Reset pagination when filters change
-  useEffect(() => {
-    setPage(1);
-    setPlayers([]);
-    setHasMore(true);
-  }, [seasonFilter]);
-
-  // Update teams when data changes
-  useEffect(() => {
-    if (data?.results) {
-      setPlayers((prevPlayers) =>
-        page === 1 ? data.results : [...prevPlayers, ...data.results],
-      );
-      setHasMore(data.results.length > 0 && data.results.length === 20);
-    }
-  }, [data, page]);
+  const players = data?.pages.flatMap((page) => page.results) ?? [];
 
   const loadMorePlayers = () => {
-    if (!isLoading && hasMore) {
-      setPage((prevPage) => prevPage + 1);
-    }
+    if (!isFetchingNextPage) fetchNextPage();
   };
 
   if (error) return <div>Error loading teams</div>;
@@ -375,7 +339,7 @@ function PlayerRankingBody({ seasonFilter }: RankingBodyProps) {
   return (
     <InfiniteScroll
       dataLength={players.length}
-      hasMore={hasMore}
+      hasMore={isLoading || !!hasNextPage}
       next={loadMorePlayers}
       loader={
         <div className="flex h-10 justify-center">
@@ -426,17 +390,18 @@ function RankingsFilter(props: RankingsFilterProps) {
   );
 
   // Auto-select the most recent ranking week after data is received
+  const { rankingWeekFilter, setRankingWeekFilter } = props;
   useEffect(() => {
     if (
       rankingsData?.results &&
       rankingsData.results.length > 0 &&
-      !props.rankingWeekFilter
+      !rankingWeekFilter
     ) {
       // Select the first ranking (most recent due to desc order)
       const mostRecentRanking = rankingsData.results[0];
-      props.setRankingWeekFilter(mostRecentRanking.id);
+      setRankingWeekFilter(mostRecentRanking.id);
     }
-  }, [rankingsData, props.rankingWeekFilter, props.setRankingWeekFilter]);
+  }, [rankingsData, rankingWeekFilter, setRankingWeekFilter]);
 
   return (
     <div className="flex flex-wrap justify-center gap-4">

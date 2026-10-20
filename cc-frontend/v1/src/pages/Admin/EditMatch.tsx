@@ -24,6 +24,7 @@ import type {
   CreateEventMatchRequest,
   UpdateMatchRequest,
   UpdateEventMatchRequest,
+  EventMatch,
 } from "@/services/api";
 import { Button } from "@/components/ui/button";
 import {
@@ -54,9 +55,8 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 
-import SearchSelect, {
-  useSearchSelectOptions,
-} from "@/components/SearchSelect";
+import SearchSelect from "@/components/SearchSelect";
+import { toSearchSelectOptions } from "@/lib/searchSelect";
 import { Spinner } from "@/components/ui/shadcn-io/spinner";
 import { AlertCircle, Check, Plus, Trash2, Menu } from "lucide-react";
 
@@ -864,17 +864,9 @@ interface MatchEditFormProps {
   onMatchDeleted: () => void;
 }
 
-function MatchEditForm({
-  match,
-  teams,
-  seasons,
-  competitions,
-  setNotification,
-  onMatchUpdated,
-  onCompetitionCreated,
-  onMatchDeleted,
-}: MatchEditFormProps) {
-  const [formData, setFormData] = useState({
+// The edit form's fields for a match
+function matchFormData(match: Match) {
+  return {
     team1_id: match.team1.id,
     team2_id: match.team2.id,
     date: dateToLocalInput(match.date),
@@ -891,38 +883,32 @@ function MatchEditForm({
       | "playfly"
       | "regentsleague"
       | "other",
-    season_id: "", // Will be set from match data
-    competition_id: "", // Will be set from match data
+    season_id: match.season?.id || "",
+    competition_id: match.competition?.id || "",
     winner_id: match.winner?.id || "",
-  });
+  };
+}
+
+function MatchEditForm({
+  match,
+  teams,
+  seasons,
+  competitions,
+  setNotification,
+  onMatchUpdated,
+  onCompetitionCreated,
+  onMatchDeleted,
+}: MatchEditFormProps) {
+  const [formData, setFormData] = useState(() => matchFormData(match));
+  // Reset the form when the parent passes a different or refetched match
+  const [formMatch, setFormMatch] = useState(match);
+  if (match !== formMatch) {
+    setFormMatch(match);
+    setFormData(matchFormData(match));
+  }
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [applyingElo, setApplyingElo] = useState(false);
-
-  // Update form data when match changes
-  useEffect(() => {
-    setFormData({
-      team1_id: match.team1.id,
-      team2_id: match.team2.id,
-      date: dateToLocalInput(match.date),
-      status: match.status as
-        | "scheduled"
-        | "in_progress"
-        | "completed"
-        | "cancelled",
-      url: match.url || "",
-      score_team1: match.score_team1,
-      score_team2: match.score_team2,
-      platform: match.platform as
-        | "faceit"
-        | "playfly"
-        | "regentsleague"
-        | "other",
-      season_id: match.season?.id || "",
-      competition_id: match.competition?.id || "",
-      winner_id: match.winner?.id || "",
-    });
-  }, [match]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
@@ -1025,7 +1011,7 @@ function MatchEditForm({
           <div className="space-y-2">
             <Label htmlFor="team1_id">Team 1</Label>
             <SearchSelect
-              options={useSearchSelectOptions(teams, "name", "id")}
+              options={toSearchSelectOptions(teams, "name", "id")}
               value={formData.team1_id}
               onValueChange={(value) => handleSelectChange(value, "team1_id")}
               placeholder="Select Team 1"
@@ -1035,7 +1021,7 @@ function MatchEditForm({
           <div className="space-y-2">
             <Label htmlFor="team2_id">Team 2</Label>
             <SearchSelect
-              options={useSearchSelectOptions(teams, "name", "id")}
+              options={toSearchSelectOptions(teams, "name", "id")}
               value={formData.team2_id}
               onValueChange={(value) => handleSelectChange(value, "team2_id")}
               placeholder="Select Team 2"
@@ -1134,7 +1120,7 @@ function MatchEditForm({
             <SearchSelect
               options={[
                 { value: "", label: "No Season" },
-                ...useSearchSelectOptions(seasons, "name", "id"),
+                ...toSearchSelectOptions(seasons, "name", "id"),
               ]}
               value={formData.season_id}
               onValueChange={(value) => handleSelectChange(value, "season_id")}
@@ -1157,7 +1143,7 @@ function MatchEditForm({
             <SearchSelect
               options={[
                 { value: "", label: "No Competition" },
-                ...useSearchSelectOptions(competitions, "name", "id"),
+                ...toSearchSelectOptions(competitions, "name", "id"),
               ]}
               value={formData.competition_id}
               onValueChange={(value) =>
@@ -1396,7 +1382,7 @@ function MatchCreateForm({
           <div className="space-y-2">
             <Label htmlFor="team1_id">Team 1 *</Label>
             <SearchSelect
-              options={useSearchSelectOptions(teams, "name", "id")}
+              options={toSearchSelectOptions(teams, "name", "id")}
               value={formData.team1_id}
               onValueChange={(value) => handleSelectChange(value, "team1_id")}
               placeholder="Select Team 1"
@@ -1406,7 +1392,7 @@ function MatchCreateForm({
           <div className="space-y-2">
             <Label htmlFor="team2_id">Team 2 *</Label>
             <SearchSelect
-              options={useSearchSelectOptions(teams, "name", "id")}
+              options={toSearchSelectOptions(teams, "name", "id")}
               value={formData.team2_id}
               onValueChange={(value) => handleSelectChange(value, "team2_id")}
               placeholder="Select Team 2"
@@ -1506,7 +1492,7 @@ function MatchCreateForm({
             <SearchSelect
               options={[
                 { value: "", label: "No Season" },
-                ...useSearchSelectOptions(seasons, "name", "id"),
+                ...toSearchSelectOptions(seasons, "name", "id"),
               ]}
               value={formData.season_id}
               onValueChange={(value) => handleSelectChange(value, "season_id")}
@@ -1529,7 +1515,7 @@ function MatchCreateForm({
             <SearchSelect
               options={[
                 { value: "", label: "No Competition" },
-                ...useSearchSelectOptions(competitions, "name", "id"),
+                ...toSearchSelectOptions(competitions, "name", "id"),
               ]}
               value={formData.competition_id}
               onValueChange={(value) =>
@@ -1763,7 +1749,7 @@ function EventMatchCreateForm({
         <div className="space-y-2">
           <Label htmlFor="event_id">Event *</Label>
           <SearchSelect
-            options={useSearchSelectOptions(events, "name", "id")}
+            options={toSearchSelectOptions(events, "name", "id")}
             value={formData.event_id}
             onValueChange={(value) => handleSelectChange(value, "event_id")}
             placeholder="Select Event"
@@ -1775,7 +1761,7 @@ function EventMatchCreateForm({
           <div className="space-y-2">
             <Label htmlFor="team1_id">Team 1 *</Label>
             <SearchSelect
-              options={useSearchSelectOptions(teams, "name", "id")}
+              options={toSearchSelectOptions(teams, "name", "id")}
               value={formData.team1_id}
               onValueChange={(value) => handleSelectChange(value, "team1_id")}
               placeholder="Select Team 1"
@@ -1785,7 +1771,7 @@ function EventMatchCreateForm({
           <div className="space-y-2">
             <Label htmlFor="team2_id">Team 2 *</Label>
             <SearchSelect
-              options={useSearchSelectOptions(teams, "name", "id")}
+              options={toSearchSelectOptions(teams, "name", "id")}
               value={formData.team2_id}
               onValueChange={(value) => handleSelectChange(value, "team2_id")}
               placeholder="Select Team 2"
@@ -1923,7 +1909,7 @@ function EventMatchCreateForm({
             <SearchSelect
               options={[
                 { value: "", label: "No Season" },
-                ...useSearchSelectOptions(seasons, "name", "id"),
+                ...toSearchSelectOptions(seasons, "name", "id"),
               ]}
               value={formData.season_id}
               onValueChange={(value) => handleSelectChange(value, "season_id")}
@@ -1946,7 +1932,7 @@ function EventMatchCreateForm({
             <SearchSelect
               options={[
                 { value: "", label: "No Competition" },
-                ...useSearchSelectOptions(competitions, "name", "id"),
+                ...toSearchSelectOptions(competitions, "name", "id"),
               ]}
               value={formData.competition_id}
               onValueChange={(value) =>
@@ -2135,20 +2121,8 @@ interface EventMatchEditFormProps {
   onMatchDeleted: () => void;
 }
 
-function EventMatchEditForm({
-  match,
-  teams,
-  seasons,
-  competitions,
-  events,
-  setNotification,
-  onMatchUpdated,
-  onCompetitionCreated,
-  onMatchDeleted,
-}: EventMatchEditFormProps) {
-  const eventMatch = match.event_match;
-
-  if (!eventMatch) {
+function EventMatchEditForm(props: EventMatchEditFormProps) {
+  if (!props.match.event_match) {
     return (
       <div className="text-muted-foreground">
         This match is not an event match.
@@ -2156,7 +2130,14 @@ function EventMatchEditForm({
     );
   }
 
-  const [formData, setFormData] = useState({
+  return (
+    <EventMatchEditFields {...props} eventMatch={props.match.event_match} />
+  );
+}
+
+// The event match edit form's fields
+function eventMatchFormData(match: Match, eventMatch: EventMatch) {
+  return {
     team1_id: match.team1.id,
     team2_id: match.team2.id,
     event_id: eventMatch.event.id,
@@ -2180,57 +2161,49 @@ function EventMatchEditForm({
     competition_id: match.competition?.id || "",
     winner_id: match.winner?.id || "",
     is_bye: eventMatch.is_bye,
-  });
+  };
+}
 
-  const [extraInfo, setExtraInfo] = useState({
-    round_name: (eventMatch.extra_info as any)?.round_name || "",
-    bracket_position: (eventMatch.extra_info as any)?.bracket_position || "",
-    notes: (eventMatch.extra_info as any)?.notes || "",
-    external_match_ids:
-      (eventMatch.extra_info as any)?.external_match_ids || ([] as string[]),
-  });
+function eventMatchExtraInfo(eventMatch: EventMatch) {
+  return {
+    round_name: eventMatch.extra_info?.round_name || "",
+    bracket_position: eventMatch.extra_info?.bracket_position || "",
+    notes: eventMatch.extra_info?.notes || "",
+    external_match_ids: eventMatch.extra_info?.external_match_ids || [],
+  };
+}
+
+// Split from EventMatchEditForm so its hooks never run after an early return
+function EventMatchEditFields({
+  match,
+  eventMatch,
+  teams,
+  seasons,
+  competitions,
+  events,
+  setNotification,
+  onMatchUpdated,
+  onCompetitionCreated,
+  onMatchDeleted,
+}: EventMatchEditFormProps & { eventMatch: EventMatch }) {
+  const [formData, setFormData] = useState(() =>
+    eventMatchFormData(match, eventMatch),
+  );
+
+  const [extraInfo, setExtraInfo] = useState(() =>
+    eventMatchExtraInfo(eventMatch),
+  );
+  // Reset the form when the parent passes a different or refetched match
+  const [formMatch, setFormMatch] = useState(match);
+  if (match !== formMatch) {
+    setFormMatch(match);
+    setFormData(eventMatchFormData(match, eventMatch));
+    setExtraInfo(eventMatchExtraInfo(eventMatch));
+  }
+
   const [externalMatchIdInput, setExternalMatchIdInput] = useState("");
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
-
-  // Update form data when match changes
-  useEffect(() => {
-    if (eventMatch) {
-      setFormData({
-        team1_id: match.team1.id,
-        team2_id: match.team2.id,
-        event_id: eventMatch.event.id,
-        round: eventMatch.round,
-        num_in_bracket: eventMatch.num_in_bracket,
-        date: dateToLocalInput(match.date),
-        status: match.status as
-          | "scheduled"
-          | "in_progress"
-          | "completed"
-          | "cancelled",
-        url: match.url || "",
-        score_team1: match.score_team1,
-        score_team2: match.score_team2,
-        platform: match.platform as
-          | "faceit"
-          | "playfly"
-          | "regentsleague"
-          | "other",
-        season_id: match.season?.id || "",
-        competition_id: match.competition?.id || "",
-        winner_id: match.winner?.id || "",
-        is_bye: eventMatch.is_bye,
-      });
-      setExtraInfo({
-        round_name: (eventMatch.extra_info as any)?.round_name || "",
-        bracket_position:
-          (eventMatch.extra_info as any)?.bracket_position || "",
-        notes: (eventMatch.extra_info as any)?.notes || "",
-        external_match_ids:
-          (eventMatch.extra_info as any)?.external_match_ids || [],
-      });
-    }
-  }, [match, eventMatch]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value, type, checked } = e.target;
@@ -2333,7 +2306,7 @@ function EventMatchEditForm({
         <div className="space-y-2">
           <Label htmlFor="event_id">Event *</Label>
           <SearchSelect
-            options={useSearchSelectOptions(events, "name", "id")}
+            options={toSearchSelectOptions(events, "name", "id")}
             value={formData.event_id}
             onValueChange={(value) => handleSelectChange(value, "event_id")}
             placeholder="Select Event"
@@ -2345,7 +2318,7 @@ function EventMatchEditForm({
           <div className="space-y-2">
             <Label htmlFor="team1_id">Team 1</Label>
             <SearchSelect
-              options={useSearchSelectOptions(teams, "name", "id")}
+              options={toSearchSelectOptions(teams, "name", "id")}
               value={formData.team1_id}
               onValueChange={(value) => handleSelectChange(value, "team1_id")}
               placeholder="Select Team 1"
@@ -2355,7 +2328,7 @@ function EventMatchEditForm({
           <div className="space-y-2">
             <Label htmlFor="team2_id">Team 2</Label>
             <SearchSelect
-              options={useSearchSelectOptions(teams, "name", "id")}
+              options={toSearchSelectOptions(teams, "name", "id")}
               value={formData.team2_id}
               onValueChange={(value) => handleSelectChange(value, "team2_id")}
               placeholder="Select Team 2"
@@ -2492,7 +2465,7 @@ function EventMatchEditForm({
             <SearchSelect
               options={[
                 { value: "", label: "No Season" },
-                ...useSearchSelectOptions(seasons, "name", "id"),
+                ...toSearchSelectOptions(seasons, "name", "id"),
               ]}
               value={formData.season_id}
               onValueChange={(value) => handleSelectChange(value, "season_id")}
@@ -2515,7 +2488,7 @@ function EventMatchEditForm({
             <SearchSelect
               options={[
                 { value: "", label: "No Competition" },
-                ...useSearchSelectOptions(competitions, "name", "id"),
+                ...toSearchSelectOptions(competitions, "name", "id"),
               ]}
               value={formData.competition_id}
               onValueChange={(value) =>
@@ -2746,10 +2719,11 @@ function CreateCompetitionDialog({
       });
       setOpen(false);
       setCompetitionName("");
-    } catch (error: any) {
+    } catch (error) {
       console.error("Error creating competition:", error);
       const errorMessage =
-        error.response?.data?.error || "Failed to create competition";
+        (isAxiosError(error) && error.response?.data?.error) ||
+        "Failed to create competition";
       setNotification({
         type: "error",
         message: errorMessage,

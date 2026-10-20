@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { isAxiosError } from "axios";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -27,28 +28,23 @@ function DeleteData() {
   const [securityKey, setSecurityKey] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [competitions, setCompetitions] = useState<Competition[]>([]);
-  const [isLoadingCompetitions, setIsLoadingCompetitions] = useState(false);
+  // The list loads on mount; reloads after a delete set this themselves
+  const [isLoadingCompetitions, setIsLoadingCompetitions] = useState(true);
   const [competitionSecurityKey, setCompetitionSecurityKey] = useState("");
   const [result, setResult] = useState<{
     success: boolean;
     message: string;
   } | null>(null);
 
+  const loadCompetitions = () =>
+    listCompetitions()
+      .then((response) => setCompetitions(response.competitions))
+      .catch((error) => console.error("Failed to load competitions:", error))
+      .finally(() => setIsLoadingCompetitions(false));
+
   useEffect(() => {
     loadCompetitions();
   }, []);
-
-  const loadCompetitions = async () => {
-    setIsLoadingCompetitions(true);
-    try {
-      const response = await listCompetitions();
-      setCompetitions(response.competitions);
-    } catch (error) {
-      console.error("Failed to load competitions:", error);
-    } finally {
-      setIsLoadingCompetitions(false);
-    }
-  };
 
   const handleDeleteCompetition = async (
     competitionId: string,
@@ -77,11 +73,11 @@ function DeleteData() {
       // Reload competitions list
       await loadCompetitions();
       setCompetitionSecurityKey(""); // Clear the security key
-    } catch (error: any) {
+    } catch (error) {
       setResult({
         success: false,
         message:
-          error.response?.data?.error ||
+          (isAxiosError(error) && error.response?.data?.error) ||
           "Failed to delete competition. Please try again.",
       });
     } finally {
@@ -107,11 +103,11 @@ function DeleteData() {
         success: true,
         message: response.message,
       });
-    } catch (error: any) {
+    } catch (error) {
       setResult({
         success: false,
         message:
-          error.response?.data?.error ||
+          (isAxiosError(error) && error.response?.data?.error) ||
           "Failed to clear database. Please try again.",
       });
     } finally {

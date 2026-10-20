@@ -39,11 +39,15 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 
-import SearchSelect, {
-  useSearchSelectOptions,
-} from "@/components/SearchSelect";
+import SearchSelect from "@/components/SearchSelect";
+import { toSearchSelectOptions } from "@/lib/searchSelect";
 import { Spinner } from "@/components/ui/shadcn-io/spinner";
 import { AlertCircle, Check, Plus, Trash2 } from "lucide-react";
+import imageCompression from "browser-image-compression";
+import {
+  pictureUploadError,
+  uploadEventPicture,
+} from "@/services/api-team-player-edit";
 
 // Helper functions for timezone conversion
 const dateToLocalInput = (isoString: string | null | undefined): string => {
@@ -379,13 +383,9 @@ interface EventEditFormProps {
   onEventDeleted: () => void;
 }
 
-function EventEditForm({
-  customEvent,
-  setNotification,
-  onEventUpdated,
-  onEventDeleted,
-}: EventEditFormProps) {
-  const [formData, setFormData] = useState({
+// The edit form's fields for a custom event
+function eventFormData(customEvent: CustomEvent) {
+  return {
     event_id: customEvent.event.id,
     name: customEvent.event.name,
     start_date: dateToLocalInput(customEvent.event.start_date),
@@ -412,45 +412,27 @@ function EventEditForm({
     registration_open: customEvent.registration_open,
     registration_deadline: dateToLocalInput(customEvent.registration_deadline),
     twitter_hashtag: customEvent.twitter_hashtag || "",
-  });
+  };
+}
+
+function EventEditForm({
+  customEvent,
+  setNotification,
+  onEventUpdated,
+  onEventDeleted,
+}: EventEditFormProps) {
+  const [formData, setFormData] = useState(() => eventFormData(customEvent));
+  // Reset the form when the parent passes a different or refetched event
+  const [formEvent, setFormEvent] = useState(customEvent);
+  if (customEvent !== formEvent) {
+    setFormEvent(customEvent);
+    setFormData(eventFormData(customEvent));
+  }
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [uploadingPicture, setUploadingPicture] = useState(false);
   const [eventTeams, setEventTeams] = useState<PublicTeam[]>([]);
   const [loadingTeams, setLoadingTeams] = useState(false);
-
-  // Update form data when event changes
-  useEffect(() => {
-    setFormData({
-      event_id: customEvent.event.id,
-      name: customEvent.event.name,
-      start_date: dateToLocalInput(customEvent.event.start_date),
-      end_date: dateToLocalInput(customEvent.event.end_date),
-      description: customEvent.event.description || "",
-      picture: customEvent.event.picture || "",
-      winner_id: customEvent.event.winner?.id || "",
-      bracket_link: customEvent.bracket_link || "",
-      stream_link: customEvent.stream_link || "",
-      secondary_stream_link: customEvent.secondary_stream_link || "",
-      discord_link: customEvent.discord_link || "",
-      registration_link: customEvent.registration_link || "",
-      rules_document: customEvent.rules_document || "",
-      prize_pool: parseFloat(customEvent.prize_pool || "0"),
-      prize_currency: customEvent.prize_currency || "USD",
-      max_teams: customEvent.max_teams || undefined,
-      entry_fee: parseFloat(customEvent.entry_fee || "0"),
-      format: customEvent.format || "",
-      game_mode: customEvent.game_mode || "",
-      division: customEvent.division || "",
-      is_featured: customEvent.is_featured,
-      is_trophycase: customEvent.is_trophycase, 
-      is_public: customEvent.is_public,
-      registration_open: customEvent.registration_open,
-      registration_deadline: dateToLocalInput(
-        customEvent.registration_deadline,
-      ),
-      twitter_hashtag: customEvent.twitter_hashtag || "",
-    });
-  }, [customEvent]);
 
   // Fetch teams for this event
   useEffect(() => {
@@ -482,6 +464,39 @@ function EventEditForm({
           ? parseFloat(value) || 0
           : value,
     }));
+  };
+
+  // Uploads right away (the backend saves it on the event) and fills in the
+  // URL field, so saving the form keeps it
+  const handlePictureFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    const file = input.files?.[0];
+    if (!file) return;
+    setUploadingPicture(true);
+    try {
+      // Same limits as team/player pictures (EditTeamPlayer.tsx)
+      const compressed = await imageCompression(file, {
+        maxSizeMB: 0.5,
+        maxWidthOrHeight: 512,
+        useWebWorker: true,
+        preserveExif: false,
+      });
+      const { picture_url } = await uploadEventPicture(
+        customEvent.id,
+        new File([compressed], file.name, { type: compressed.type }),
+      );
+      setFormData((prev) => ({ ...prev, picture: picture_url }));
+      setNotification({ type: "success", message: "Picture uploaded" });
+    } catch (error) {
+      console.error("Error uploading event picture:", error);
+      setNotification({
+        type: "error",
+        message: `Failed to upload picture (${pictureUploadError(error)})`,
+      });
+    } finally {
+      setUploadingPicture(false);
+      input.value = "";
+    }
   };
 
   const handleSelectChange = (value: string, name: string) => {
@@ -638,6 +653,16 @@ function EventEditForm({
               onChange={handleInputChange}
               placeholder="https://..."
             />
+            <div className="flex items-center gap-2">
+              <Input
+                id="picture_file"
+                type="file"
+                accept="image/*"
+                onChange={handlePictureFile}
+                disabled={uploadingPicture}
+              />
+              {uploadingPicture && <Spinner className="h-4 w-4" />}
+            </div>
           </div>
         </div>
 
@@ -1209,7 +1234,7 @@ function EventCreateForm({
             <SearchSelect
               options={[
                 { value: "", label: "Create New Event" },
-                ...useSearchSelectOptions(events, "name", "id"),
+                ...toSearchSelectOptions(events, "name", "id"),
               ]}
               value={formData.event_id}
               onValueChange={(value) => handleSelectChange(value, "event_id")}

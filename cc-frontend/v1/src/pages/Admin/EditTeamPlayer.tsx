@@ -1,3 +1,4 @@
+import { isAxiosError } from "axios";
 import { useState, useEffect } from "react";
 import { fetchAllTeams, fetchAllPlayers } from "@/services/api";
 import {
@@ -6,6 +7,7 @@ import {
   updatePlayer,
   uploadPlayerPicture,
   importTeamFromFaceit,
+  pictureUploadError,
 } from "@/services/api-team-player-edit";
 import type { Team, Player } from "@/services/api";
 import { Button } from "@/components/ui/button";
@@ -19,9 +21,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import SearchSelect, {
-  useSearchSelectOptions,
-} from "@/components/SearchSelect";
+import SearchSelect from "@/components/SearchSelect";
+import { toSearchSelectOptions } from "@/lib/searchSelect";
 import { Spinner } from "@/components/ui/shadcn-io/spinner";
 import { AlertCircle, Check, Upload } from "lucide-react";
 import imageCompression from "browser-image-compression";
@@ -118,7 +119,7 @@ function EditTeamPlayer() {
                   </div>
                 ) : (
                   <SearchSelect
-                    options={useSearchSelectOptions(
+                    options={toSearchSelectOptions(
                       [...teams].sort((a, b) => a.name.localeCompare(b.name)),
                       "name",
                       "id",
@@ -237,8 +238,10 @@ function TeamEditForm({ team, setNotification }: TeamEditFormProps) {
   );
   const [saving, setSaving] = useState(false);
 
-  // Update form data when team changes
-  useEffect(() => {
+  // Reset the form when the parent passes a different or refetched team
+  const [formTeam, setFormTeam] = useState(team);
+  if (team !== formTeam) {
+    setFormTeam(team);
     setFormData({
       name: team.name,
       school_name: team.school_name || "",
@@ -246,7 +249,7 @@ function TeamEditForm({ team, setNotification }: TeamEditFormProps) {
     });
     setPreviewUrl(team.picture || null);
     setFileToUpload(null);
-  }, [team]);
+  }
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
@@ -276,6 +279,7 @@ function TeamEditForm({ team, setNotification }: TeamEditFormProps) {
         setFileToUpload(fixedFile);
         setPreviewUrl(URL.createObjectURL(compressedFile));
       } catch (error) {
+        console.error("Image compression failed:", error);
         alert("Image compression failed");
       }
     }
@@ -292,12 +296,21 @@ function TeamEditForm({ team, setNotification }: TeamEditFormProps) {
         elo: formData.elo,
       };
 
-      // If there's a new image, upload it to Firebase and update all data in one call
+      await updateTeam(team.id, updateData);
+
+      // Uploaded after the other fields, so a picture the backend can't take
+      // (or can't store yet) doesn't lose them
       if (fileToUpload) {
-        await uploadTeamPicture(team.id, fileToUpload, updateData);
-      } else {
-        // If no new image, just update the team data
-        await updateTeam(team.id, updateData);
+        try {
+          await uploadTeamPicture(team.id, fileToUpload);
+        } catch (error) {
+          console.error("Error uploading team picture:", error);
+          setNotification({
+            type: "error",
+            message: `Team saved, but the picture wasn't (${pictureUploadError(error)})`,
+          });
+          return;
+        }
       }
 
       // Show success notification
@@ -423,8 +436,10 @@ function PlayerEditForm({
   );
   const [saving, setSaving] = useState(false);
 
-  // Update form data when player changes
-  useEffect(() => {
+  // Reset the form when the parent passes a different or refetched player
+  const [formPlayer, setFormPlayer] = useState(player);
+  if (player !== formPlayer) {
+    setFormPlayer(player);
     setFormData({
       name: player.name,
       steam_id: player.steam_id || "",
@@ -437,7 +452,7 @@ function PlayerEditForm({
     });
     setPreviewUrl(player.picture || null);
     setFileToUpload(null);
-  }, [player]);
+  }
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value, type, checked } = e.target;
@@ -479,6 +494,7 @@ function PlayerEditForm({
         setFileToUpload(fixedFile);
         setPreviewUrl(URL.createObjectURL(compressedFile));
       } catch (error) {
+        console.error("Image compression failed:", error);
         alert("Image compression failed");
       }
     }
@@ -500,12 +516,23 @@ function PlayerEditForm({
         visible: formData.visible,
       };
 
-      // If there's a new image, upload it to Firebase and update all data in one call
+      await updatePlayer(player.id, updateData);
+
+      // Uploaded after the other fields, so a picture the backend can't take
+      // (or can't store yet) doesn't lose them
       if (fileToUpload) {
-        await uploadPlayerPicture(player.id, fileToUpload, updateData);
-      } else {
-        // If no new image, just update the player data
-        await updatePlayer(player.id, updateData);
+        try {
+          await uploadPlayerPicture(player.id, fileToUpload);
+        } catch (error) {
+          console.error("Error uploading player picture:", error);
+          if (setNotification) {
+            setNotification({
+              type: "error",
+              message: `Player saved, but the picture wasn't (${pictureUploadError(error)})`,
+            });
+          }
+          return;
+        }
       }
 
       // Show success notification
@@ -573,7 +600,7 @@ function PlayerEditForm({
             <SearchSelect
               options={[
                 { value: "", label: "No Team" },
-                ...useSearchSelectOptions(teams, "name", "id"),
+                ...toSearchSelectOptions(teams, "name", "id"),
               ]}
               value={formData.team_id}
               onValueChange={(value) => handleSelectChange(value, "team_id")}
@@ -715,10 +742,11 @@ function CreateTeamFromFaceit({ setNotification }: CreateTeamFromFaceitProps) {
 
       // Clear the form
       setFaceitUrl("");
-    } catch (error: any) {
+    } catch (error) {
       console.error("Error importing team:", error);
       const errorMessage =
-        error.response?.data?.error || "Failed to import team from Faceit";
+        (isAxiosError(error) && error.response?.data?.error) ||
+        "Failed to import team from Faceit";
       setNotification({
         type: "error",
         message: errorMessage,

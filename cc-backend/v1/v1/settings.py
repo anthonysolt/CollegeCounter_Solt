@@ -66,6 +66,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "corsheaders",
+    "drf_spectacular",
     "cc",
 ]
 
@@ -82,6 +83,21 @@ CSRF_TRUSTED_ORIGINS = [
 FIREBASE_ADMIN_CREDENTIAL = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
 
 FIREBASE_STORAGE_BUCKET = "college-counter-9057f.firebasestorage.app"
+
+# Team/player/event pictures (cc/images.py): an S3-compatible bucket (AWS S3,
+# or DigitalOcean Spaces with IMAGE_STORAGE_ENDPOINT_URL) served by a CDN at
+# IMAGE_CDN_BASE_URL. Uploads are refused and external pictures aren't copied
+# while the bucket or CDN URL is unset (dev, CI).
+IMAGE_STORAGE_BUCKET = os.getenv("IMAGE_STORAGE_BUCKET", "")
+IMAGE_CDN_BASE_URL = os.getenv("IMAGE_CDN_BASE_URL", "").rstrip("/")
+IMAGE_STORAGE_REGION = os.getenv("IMAGE_STORAGE_REGION", "us-east-1")
+IMAGE_STORAGE_ENDPOINT_URL = os.getenv("IMAGE_STORAGE_ENDPOINT_URL") or None
+# "public-read" for Spaces, whose CDN only serves public files. Empty for AWS:
+# CloudFront reads the private bucket, and new S3 buckets refuse ACLs.
+IMAGE_STORAGE_ACL = os.getenv("IMAGE_STORAGE_ACL", "")
+# Unset falls back to boto3's usual credential chain
+IMAGE_AWS_ACCESS_KEY_ID = os.getenv("IMAGE_AWS_ACCESS_KEY_ID") or None
+IMAGE_AWS_SECRET_ACCESS_KEY = os.getenv("IMAGE_AWS_SECRET_ACCESS_KEY") or None
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -130,6 +146,77 @@ WSGI_APPLICATION = "v1.wsgi.application"
 # }
 
 DATABASES = {"default": dj_database_url.config(default=os.getenv("DATABASE_URL"))}
+
+TESTING = sys.argv[1:2] == ["test"]
+
+# In memory, so each gunicorn worker has its own copy and it's emptied on
+# restart. Good enough for abuse limits and for saving repeat upstream calls.
+CACHES = {
+    # Throttle counts (cc/throttles.py)
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "throttle",
+        "OPTIONS": {"MAX_ENTRIES": 5000},
+    },
+    # Faceit/NWES responses (cc/views/proxies.py), so repeat page views
+    # don't spend our API quota
+    "proxy": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "proxy",
+        "OPTIONS": {"MAX_ENTRIES": 300},
+    },
+}
+if TESTING:
+    # Nothing carries over between tests. Tests of throttling or caching
+    # switch the real caches back on (cc/tests/helpers.py).
+    CACHES = {
+        name: {"BACKEND": "django.core.cache.backends.dummy.DummyCache"}
+        for name in CACHES
+    }
+
+REST_FRAMEWORK = {
+    # Requests per client IP for cc/throttles.py. Each gunicorn worker counts
+    # on its own (see CACHES), so the real limit can be up to `workers` times
+    # higher. Kept generous: a campus can put many fans behind one IP.
+    "DEFAULT_THROTTLE_RATES": {
+        "public": "300/minute",
+        "proxy": "60/minute",
+    },
+    # nginx-proxy is the one hop in front of gunicorn, so the client IP is
+    # the last X-Forwarded-For entry. Without this, REMOTE_ADDR is the
+    # proxy's and every visitor would share one limit.
+    "NUM_PROXIES": 1,
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+}
+
+# Version of the public API's contract (semver). Bump it when openapi.yaml
+# changes: minor for additions, major for anything that breaks clients. CI
+# fails a PR that changes openapi.yaml without bumping this.
+API_VERSION = "1.0.0"
+# What's running: set at image build time by scripts/deploy-prod.sh. Shown in the
+# site footer, /v1/public/version and the served API docs.
+BUILD_SHA = os.getenv("GIT_SHA") or "dev"
+BUILD_DATE = os.getenv("BUILD_DATE") or None
+
+# OpenAPI schema of the public API (cc/public_schema.py)
+SPECTACULAR_SETTINGS = {
+    "TITLE": "College Counter API",
+    "DESCRIPTION": (
+        "Read-only data behind collegecounter.org: teams, players, matches, "
+        "rankings and events. No authentication. Requests are limited per IP; "
+        "a 429 response's Retry-After header says when to try again."
+    ),
+    # The committed openapi.yaml has the plain API version; the served schema
+    # adds the build (cc/urls_public.py)
+    "VERSION": API_VERSION,
+    "OAS_VERSION": "3.1.0",
+    "SERVERS": [{"url": "https://api.collegecounter.org"}],
+    "PREPROCESSING_HOOKS": ["cc.public_schema.public_endpoints_only"],
+    "SERVE_INCLUDE_SCHEMA": False,
+    # Pinned so the docs page doesn't change under us
+    "SWAGGER_UI_DIST": "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14",
+    "SWAGGER_UI_FAVICON_HREF": "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/favicon-32x32.png",
+}
 
 
 # Password validation
@@ -187,7 +274,7 @@ LOGGING = {
             "level": "WARNING",
             "webhook_url": DISCORD_ALERTS_WEBHOOK_URL,
             # Say so at startup if production has no webhook (but not in tests)
-            "warn_if_disabled": not DEBUG and sys.argv[1:2] != ["test"],
+            "warn_if_disabled": not DEBUG and not TESTING,
         },
     },
     "loggers": {
