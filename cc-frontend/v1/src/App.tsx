@@ -1,8 +1,14 @@
-import { BrowserRouter, Route, Routes, Navigate } from "react-router";
+import {
+  BrowserRouter,
+  Route,
+  Routes,
+  Navigate,
+  useLocation,
+} from "react-router";
 
 import { initializeApp } from "firebase/app";
 
-import { getAuth, onAuthStateChanged } from "firebase/auth";
+import { getAuth, onAuthStateChanged, type User } from "firebase/auth";
 import { useEffect, useState } from "react";
 
 import Navbar from "@/components/Navbar";
@@ -43,16 +49,15 @@ const isDevelopment =
 initializeApp(firebaseConfig);
 
 function ProtectedRoute({ children }: { children: React.ReactElement }) {
-  const [loading, setLoading] = useState(true);
-  const [user, setUser] = useState<any>(null);
+  const location = useLocation();
+  // Bypass auth in development mode
+  const [loading, setLoading] = useState(!isDevelopment);
+  const [user, setUser] = useState<Pick<User, "email" | "displayName"> | null>(
+    isDevelopment ? { email: "dev@localhost", displayName: "Dev User" } : null,
+  );
 
   useEffect(() => {
-    // Bypass auth in development mode
-    if (isDevelopment) {
-      setUser({ email: "dev@localhost", displayName: "Dev User" });
-      setLoading(false);
-      return;
-    }
+    if (isDevelopment) return;
 
     const auth = getAuth();
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
@@ -64,7 +69,14 @@ function ProtectedRoute({ children }: { children: React.ReactElement }) {
 
   if (loading) return null; // or a spinner
 
-  if (!user) return <Navigate to="/signin" replace />;
+  if (!user)
+    return (
+      <Navigate
+        to="/signin"
+        replace
+        state={{ from: location.pathname + location.search }}
+      />
+    );
 
   return children;
 }
@@ -91,7 +103,7 @@ function App() {
             <Route path="/matches/:id" element={<Match />} />
             <Route path="/events/:id" element={<Event />} />
             <Route
-              path="/admin"
+              path="/admin/*"
               element={
                 <ProtectedRoute>
                   <Admin />

@@ -8,7 +8,7 @@ import {
   Trophy,
   Users,
   ExternalLink,
-  Twitch,
+  MonitorPlay,
   MessageCircle,
   ArrowLeft,
   DollarSign,
@@ -29,6 +29,7 @@ import { CountdownTimer } from "@/components/CountdownTimer";
 import Logo from "@/components/Logo";
 import { calculateEloChanges } from "@/services/elo";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
+import { pictureSrcSet } from "@/lib/images";
 
 export function Event() {
   const { id } = useParams<{ id: string }>();
@@ -67,13 +68,13 @@ export function Event() {
     data: matches,
     isLoading: matchesLoading,
     error: matchesError,
-  } = usePublicMatches({ event_id: event?.id }, { disabled: !event?.id });
+  } = usePublicMatches({ event_id: event?.id }, { enabled: !!event?.id });
 
   const {
     data: teams,
     isLoading: teamsLoading,
     error: teamsError,
-  } = usePublicTeams({ event_id: event?.id }, { disabled: !event?.id });
+  } = usePublicTeams({ event_id: event?.id }, { enabled: !!event?.id });
 
   if (isLoading) {
     return (
@@ -156,6 +157,8 @@ export function Event() {
                     <div className="h-18 w-18">
                       <img
                         src={event.picture}
+                        srcSet={pictureSrcSet(event.picture)}
+                        sizes="72px"
                         alt={event.name}
                         className="h-full w-full rounded-lg object-cover"
                       />
@@ -375,7 +378,7 @@ export function Event() {
                           target="_blank"
                           rel="noopener noreferrer"
                         >
-                          <Twitch className="mr-2 h-4 w-4" />
+                          <MonitorPlay className="mr-2 h-4 w-4" />
                           Watch Stream
                         </a>
                       </Button>
@@ -388,7 +391,7 @@ export function Event() {
                           target="_blank"
                           rel="noopener noreferrer"
                         >
-                          <Twitch className="mr-2 h-4 w-4" />
+                          <MonitorPlay className="mr-2 h-4 w-4" />
                           Secondary Stream
                         </a>
                       </Button>
@@ -434,11 +437,11 @@ function MainContentSwitcher(
   event: PublicEvent,
   matches: PublicMatch[] = [],
   teams: PublicTeam[] = [],
-  { isLoading, error }: { isLoading: boolean; error: any },
+  { isLoading, error }: { isLoading: boolean; error: Error | null },
   {
     isLoading: teamsLoading,
     error: teamsError,
-  }: { isLoading: boolean; error: any },
+  }: { isLoading: boolean; error: Error | null },
 ) {
   const getStatus = () => {
     if (!event) return null;
@@ -522,7 +525,7 @@ function Stream(event: PublicEvent) {
     return (
       <Card className="bg-background">
         <CardContent className="flex flex-col items-center justify-center py-12">
-          <Twitch className="text-muted-foreground mb-4 h-12 w-12" />
+          <MonitorPlay className="text-muted-foreground mb-4 h-12 w-12" />
           <p className="text-muted-foreground">
             No stream available for this event
           </p>
@@ -546,7 +549,7 @@ function Stream(event: PublicEvent) {
       return (
         <Card className="bg-background">
           <CardContent className="flex flex-col items-center justify-center py-12">
-            <Twitch className="text-muted-foreground mb-4 h-12 w-12" />
+            <MonitorPlay className="text-muted-foreground mb-4 h-12 w-12" />
             <p className="text-muted-foreground">Invalid stream URL</p>
           </CardContent>
         </Card>
@@ -574,7 +577,7 @@ function Stream(event: PublicEvent) {
 
 function Teams(
   teams: PublicTeam[],
-  { isLoading, error }: { isLoading: boolean; error: any },
+  { isLoading, error }: { isLoading: boolean; error: Error | null },
 ) {
   if (isLoading) {
     return (
@@ -685,7 +688,7 @@ function Info(event: PublicEvent) {
 
 function Matches(
   matches: PublicMatch[],
-  { isLoading, error }: { isLoading: boolean; error: any },
+  { isLoading, error }: { isLoading: boolean; error: Error | null },
 ) {
   if (isLoading) {
     return (

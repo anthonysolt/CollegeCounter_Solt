@@ -7,9 +7,19 @@ updates:
     schedule:
       interval: weekly
       day: monday
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 15
     groups:
       frontend-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /studio-cc-cms
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      studio-minor-and-patch:
         update-types: [minor, patch]
 
   # requirements.txt is what the backend Docker image installs, so it's the
