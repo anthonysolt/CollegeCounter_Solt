@@ -70,6 +70,45 @@ urlpatterns = [
         views.delete_competition,
         name="delete_competition",
     ),
+    path(
+        "competitions/<uuid:competition_id>/update/",
+        admin_views.update_competition,
+        name="update_competition",
+    ),
+    # League groups (League Standings)
+    path("groups/", views.list_groups, name="list_groups"),
+    path(
+        "groups/candidate-teams/",
+        views.list_group_candidate_teams,
+        name="list_group_candidate_teams",
+    ),
+    path("groups/create/", views.create_group, name="create_group"),
+    path("groups/<uuid:group_id>/", views.update_group, name="update_group"),
+    path("groups/<uuid:group_id>/delete/", views.delete_group, name="delete_group"),
+    # Playoff brackets (League Standings)
+    path("playoffs/", views.get_playoff_bracket, name="get_playoff_bracket"),
+    path("playoffs/save/", views.save_playoff_bracket, name="save_playoff_bracket"),
+    path(
+        "playoffs/candidate-matches/",
+        views.list_playoff_candidate_matches,
+        name="list_playoff_candidate_matches",
+    ),
+    path(
+        "playoffs/<uuid:bracket_id>/slot/",
+        views.set_playoff_slot,
+        name="set_playoff_slot",
+    ),
+    path(
+        "playoffs/<uuid:bracket_id>/delete/",
+        views.delete_playoff_bracket,
+        name="delete_playoff_bracket",
+    ),
+    # Competitions listed on each league's standings page
+    path(
+        "standings-pages/<slug:league>/",
+        views.standings_page,
+        name="standings_page",
+    ),
     # Team and player update endpoints (admin functionality)
     path("teams/<uuid:team_id>/", admin_views.update_team, name="update_team"),
     path(

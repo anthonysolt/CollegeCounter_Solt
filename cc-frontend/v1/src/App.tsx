@@ -8,6 +8,8 @@ import { useEffect, useState } from "react";
 import Navbar from "@/components/Navbar";
 import Home from "@/pages/Home/Home";
 import Rankings from "@/pages/Rankings/Rankings";
+import { Leagues } from "@/pages/Leagues/Leagues";
+import { LeagueCompetitionStandings } from "@/pages/Leagues/LeagueCompetitionStandings";
 import Footer from "@/components/Footer";
 import Matches from "@/pages/Matches/Matches";
 import News from "@/pages/News/News";
@@ -79,6 +81,11 @@ function App() {
             <Route path="/news" element={<News />} />
             <Route path="/news/:slug" element={<Article />} />
             <Route path="/rankings" element={<Rankings />} />
+            <Route path="/leagues" element={<Leagues />} />
+            <Route
+              path="/leagues/:league/standings"
+              element={<LeagueCompetitionStandings />}
+            />
             <Route path="/about" element={<AboutUs />} />
             <Route path="/privacy-policy" element={<PrivacyPolicy />} />
             <Route path="/matches" element={<Matches />} />

@@ -192,7 +192,7 @@ REST_FRAMEWORK = {
 # Version of the public API's contract (semver). Bump it when openapi.yaml
 # changes: minor for additions, major for anything that breaks clients. CI
 # fails a PR that changes openapi.yaml without bumping this.
-API_VERSION = "1.0.0"
+API_VERSION = "1.1.0"
 # What's running: set at image build time by scripts/deploy-prod.sh. Shown in the
 # site footer, /v1/public/version and the served API docs.
 BUILD_SHA = os.getenv("GIT_SHA") or "dev"

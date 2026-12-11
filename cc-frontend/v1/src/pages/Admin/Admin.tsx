@@ -10,6 +10,8 @@ import Graphic from "./Graphic";
 import MergeTeams from "./MergeTeams";
 import EditMatch from "./EditMatch";
 import EditEvent from "./EditEvent";
+import EditCompetition from "./EditCompetition";
+import EditStandingsPage from "./EditStandingsPage";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 
 function Admin() {
@@ -50,7 +52,6 @@ function Admin() {
           >
             Edit/Create
           </TabsTrigger>
-
           <TabsTrigger
             value="import"
             className="hover:text-foreground! cursor-pointer"
@@ -111,6 +112,18 @@ function EditAndCreate() {
         >
           Event
         </TabsTrigger>
+        <TabsTrigger
+          value="groups-playoffs"
+          className="hover:text-foreground! cursor-pointer"
+        >
+          Groups/Playoffs
+        </TabsTrigger>
+        <TabsTrigger
+          value="standings"
+          className="hover:text-foreground! cursor-pointer"
+        >
+          Standings
+        </TabsTrigger>
       </TabsList>
       <TabsContent value="team-player">
         <EditTeamPlayer />
@@ -120,6 +133,12 @@ function EditAndCreate() {
       </TabsContent>
       <TabsContent value="event">
         <EditEvent />
+      </TabsContent>
+      <TabsContent value="groups-playoffs">
+        <EditCompetition />
+      </TabsContent>
+      <TabsContent value="standings">
+        <EditStandingsPage />
       </TabsContent>
     </Tabs>
   );

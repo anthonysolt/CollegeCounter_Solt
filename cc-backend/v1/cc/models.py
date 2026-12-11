@@ -354,6 +354,17 @@ class Competition(models.Model):
         null=True,
         help_text="The event an event import adds its matches to",
     )
+    url = models.URLField(
+        blank=True,
+        null=True,
+        help_text="The league's page on its home platform (FACEIT, LeagueSpot, ...)",
+    )
+    playoff_spots = models.PositiveIntegerField(
+        blank=True,
+        null=True,
+        validators=[MinValueValidator(1)],
+        help_text="How many teams per group make playoffs; highlighted on League Standings",
+    )
 
     def __str__(self):
         return self.name
@@ -475,3 +486,123 @@ class CustomEvent(models.Model):
     class Meta:
         verbose_name = "Custom Event"
         verbose_name_plural = "Custom Events"
+
+
+class Group(models.Model):
+    """
+    A group (division) of teams within a competition's season, shown on the
+    League Standings page. A team's record is taken from every completed match
+    it played in the competition that season, not just games inside the group.
+    """
+
+    TIEBREAKER_CHOICES = [
+        ("overall_record", "Overall Record"),
+        ("necc", "NECC Tiebreaker"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=100)
+    competition = models.ForeignKey(
+        Competition, on_delete=models.CASCADE, related_name="groups"
+    )
+    season = models.ForeignKey(Season, on_delete=models.CASCADE, related_name="groups")
+    teams = models.ManyToManyField(Team, related_name="league_groups", blank=True)
+    tiebreaker = models.CharField(
+        max_length=20,
+        choices=TIEBREAKER_CHOICES,
+        default="overall_record",
+        help_text="How teams with the same record are ordered",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+        unique_together = ("competition", "season", "name")
+
+    def __str__(self):
+        return f"{self.competition.name} {self.season.name} - {self.name}"
+
+
+class PlayoffBracket(models.Model):
+    """
+    A competition season's single-elimination playoff bracket, shown on the
+    League Standings page. Its rounds and slot counts follow from team_count
+    (see cc.playoffs); only the filled slots are stored.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    competition = models.ForeignKey(
+        Competition, on_delete=models.CASCADE, related_name="playoff_brackets"
+    )
+    season = models.ForeignKey(
+        Season, on_delete=models.CASCADE, related_name="playoff_brackets"
+    )
+    team_count = models.PositiveIntegerField(
+        validators=[MinValueValidator(2)], help_text="Teams in the bracket, 2-64"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ("competition", "season")
+
+    def __str__(self):
+        return f"{self.competition.name} {self.season.name} playoffs"
+
+
+class PlayoffSlot(models.Model):
+    """
+    One match spot in a playoff bracket: an existing match, or a bye (a team
+    that advances without playing). A slot with neither isn't stored.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    bracket = models.ForeignKey(
+        PlayoffBracket, on_delete=models.CASCADE, related_name="slots"
+    )
+    round = models.PositiveIntegerField(help_text="1 is the first round")
+    position = models.PositiveIntegerField(help_text="1 is the top of the round")
+    match = models.ForeignKey(
+        Match,
+        on_delete=models.SET_NULL,
+        related_name="playoff_slots",
+        null=True,
+        blank=True,
+    )
+    bye_team = models.ForeignKey(
+        Team,
+        on_delete=models.SET_NULL,
+        related_name="playoff_byes",
+        null=True,
+        blank=True,
+        help_text="Team that advances without a match (first round only)",
+    )
+
+    class Meta:
+        ordering = ["round", "position"]
+        unique_together = ("bracket", "round", "position")
+
+    def __str__(self):
+        return f"{self.bracket} R{self.round} #{self.position}"
+
+
+
+class StandingsPageCompetition(models.Model):
+    """
+    A competition shown on one of the site's league standings pages
+    (/leagues/<league>/standings). The leagues themselves are defined by the
+    frontend; this only records which competitions each page lists, in order.
+    Competitions are named rather than linked, since same-named competitions
+    count as one league (see public_league_standings).
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    league = models.SlugField(max_length=50, help_text='The page\'s league, e.g. "pcl"')
+    competition_name = models.CharField(max_length=100)
+    order = models.PositiveIntegerField(default=0, help_text="0 is shown first")
+
+    class Meta:
+        ordering = ["league", "order"]
+        unique_together = ("league", "competition_name")
+
+    def __str__(self):
+        return f"{self.league}: {self.competition_name}"

@@ -9,6 +9,8 @@ from ..models import (
     Player,
     Match,
     Participant,
+    Group,
+    PlayoffSlot,
 )
 from ..middleware import firebase_auth_required
 
@@ -406,6 +408,20 @@ def merge_teams(request):
             logger.info(
                 f"Updated match {match.id} winner from {secondary_team.name} to {primary_team.name}"
             )
+
+        # Its playoff byes and league groups follow it too. A team is in at
+        # most one group per competition season, so where the primary team
+        # already has one there, the secondary's group just loses it.
+        PlayoffSlot.objects.filter(bye_team=secondary_team).update(bye_team=primary_team)
+        for group in Group.objects.filter(teams=secondary_team):
+            group.teams.remove(secondary_team)
+            already_grouped = Group.objects.filter(
+                competition_id=group.competition_id,
+                season_id=group.season_id,
+                teams=primary_team,
+            ).exists()
+            if not already_grouped:
+                group.teams.add(primary_team)
 
         # 4. Optionally carry over the secondary team's ELO
         if keep_secondary_elo:

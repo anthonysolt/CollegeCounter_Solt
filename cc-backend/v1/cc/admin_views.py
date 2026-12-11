@@ -850,3 +850,64 @@ def create_competition(request):
             {"error": f"Failed to create competition: {str(e)}"},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
+
+
+@api_view(["PATCH"])
+@firebase_auth_required(min_role="admin")
+def update_competition(request, competition_id):
+    """
+    Update a competition's League Standings settings. Fields left out are
+    unchanged; at least one is required.
+
+    Expected request format:
+    {
+        "url": "https://...",  // "View on Original Platform" link; "" or null clears it
+        "playoff_spots": 3     // Top teams per group highlighted as making
+                               // playoffs, 1-100; null clears it
+    }
+    """
+    from .competition_urls import clean_competition_url
+    from .models import Competition
+
+    fields = ("url", "playoff_spots")
+
+    competition = Competition.objects.filter(id=competition_id).first()
+    if not competition:
+        return Response(
+            {"error": f"Competition with ID {competition_id} not found"},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    data = request.data
+    if not any(field in data for field in fields):
+        return Response(
+            {"error": f"One of {', '.join(fields)} is required"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if "url" in data:
+        try:
+            competition.url = clean_competition_url(data.get("url"))
+        except ValueError as e:
+            return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+    if "playoff_spots" in data:
+        spots = data.get("playoff_spots")
+        # bool is an int subclass; reject it so true doesn't mean 1
+        if spots is not None and (
+            isinstance(spots, bool) or not isinstance(spots, int) or not 1 <= spots <= 100
+        ):
+            return Response(
+                {"error": "playoff_spots must be a whole number from 1 to 100, or null"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        competition.playoff_spots = spots
+
+    competition.save(update_fields=["url", "playoff_spots"])
+    logger.info(f"Updated settings for competition {competition.name} ({competition.id})")
+    return Response(
+        {
+            "id": str(competition.id),
+            "name": competition.name,
+            "url": competition.url,
+            "playoff_spots": competition.playoff_spots,
+        }
+    )

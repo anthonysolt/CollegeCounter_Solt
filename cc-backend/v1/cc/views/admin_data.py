@@ -276,6 +276,10 @@ def list_competitions(request):
                     "matches_count": matches_count,
                     "teams_count": teams_count,
                     "seasons": seasons,
+                    # League page on its home platform, if known
+                    "url": competition.url,
+                    # Top teams per group highlighted on League Standings
+                    "playoff_spots": competition.playoff_spots,
                     # Where to re-import from to update it; null if never recorded
                     "source": {
                         "platform": competition.source_platform,

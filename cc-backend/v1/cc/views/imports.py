@@ -29,6 +29,7 @@ import requests
 from .elo import apply_elos_in_date_order
 from .match_status import map_platform_status
 from .utils import safe_parse_datetime
+from ..competition_urls import clean_competition_url, default_competition_url
 
 logger = logging.getLogger(__name__)
 
@@ -50,12 +51,17 @@ def import_matches(request):
         "import_type": "league" | "event", // Optional - specifies import type
         "competition_id": "uuid", // Optional - add to this competition (an update)
         "source_id": "string", // Optional - the platform ID the data came from
-        "source_id_type": "season" | "stage" // Optional - LeagueSpot ID type
+        "source_id_type": "season" | "stage", // Optional - LeagueSpot ID type
+        "competition_url": "string" // Optional - league page on its home platform
     }
 
     source_id and source_id_type are saved on the competition with the
     platform, import type and event, so it can be updated later without
     re-entering them.
+
+    competition_url is saved on the competition when given. Otherwise, if the
+    competition has no URL yet, one is built from the source where possible
+    (FACEIT championships), for League Standings' "View on Original Platform".
     """
     try:
         data = request.data
@@ -71,6 +77,12 @@ def import_matches(request):
         source_id_type = data.get("source_id_type") or None
         if platform != "leaguespot":
             source_id_type = None
+        try:
+            competition_url = clean_competition_url(data.get("competition_url"))
+        except ValueError as e:
+            return Response(
+                {"error": f"competition_{e}"}, status=status.HTTP_400_BAD_REQUEST
+            )
 
         # Validate everything before writing, so a bad request leaves nothing behind
         if platform not in ("faceit", "leaguespot", "regentsleague"):
@@ -162,6 +174,17 @@ def import_matches(request):
                 competition.import_type = import_type
                 competition.source_event = event
                 competition.save()
+
+            # An explicit URL wins; a default only fills in a missing one, so a
+            # hand-entered link isn't overwritten by a later re-import
+            url = competition_url or (
+                None
+                if competition.url
+                else default_competition_url(platform, source_id)
+            )
+            if url and url != competition.url:
+                competition.url = url
+                competition.save(update_fields=["url"])
 
             picks, skipped_participant_matches = apply_participant_matches(
                 participant_matches, platform, api_data

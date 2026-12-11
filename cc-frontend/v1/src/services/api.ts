@@ -156,6 +156,8 @@ export interface ImportMatchesRequest {
   // Where the data came from, saved on the competition for later updates
   source_id?: string;
   source_id_type?: "season" | "stage";
+  // League page on its home platform, for League Standings
+  competition_url?: string;
 }
 
 export interface ImportMatchesResponse {
@@ -396,6 +398,10 @@ export interface Competition {
   matches_count: number;
   teams_count: number;
   seasons: { id: string; name: string }[];
+  // League page on its home platform; null if not set
+  url: string | null;
+  // Top teams per group highlighted as making playoffs; null if not set
+  playoff_spots: number | null;
   // Where it was last imported from; null if never recorded
   source: CompetitionImportSource | null;
 }
@@ -446,6 +452,186 @@ export const createCompetition = async (
 ): Promise<CreateCompetitionResponse> => {
   const response = await api.post(`/competitions/create/`, data);
   return response.data;
+};
+
+export interface CompetitionSettings {
+  url: string | null;
+  playoff_spots: number | null;
+}
+
+// League Standings settings; fields left out are unchanged
+export const updateCompetition = async (
+  competitionId: string,
+  data: Partial<CompetitionSettings>,
+): Promise<CompetitionSettings & { id: string; name: string }> => {
+  const response = await api.patch(
+    `/competitions/${competitionId}/update/`,
+    data,
+  );
+  return response.data;
+};
+
+// League groups (League Standings)
+export type GroupTiebreaker = "overall_record" | "necc";
+
+export interface Group {
+  id: string;
+  name: string;
+  competition_id: string;
+  season_id: string;
+  tiebreaker: GroupTiebreaker;
+  teams: { id: string; name: string; picture: string | null }[];
+}
+
+export interface GroupCandidateTeam {
+  id: string;
+  name: string;
+  picture: string | null;
+  school_name: string | null;
+  // The group it's already in, if any
+  group_id: string | null;
+  group_name: string | null;
+}
+
+export interface GroupScope {
+  competition_id: string;
+  season_id: string;
+}
+
+export interface SaveGroupRequest {
+  name: string;
+  team_ids: string[];
+  tiebreaker: GroupTiebreaker;
+}
+
+export const listGroups = async (scope: GroupScope): Promise<Group[]> => {
+  const response = await api.get(`/groups/`, { params: scope });
+  return response.data.groups;
+};
+
+export const listGroupCandidateTeams = async (
+  scope: GroupScope,
+): Promise<GroupCandidateTeam[]> => {
+  const response = await api.get(`/groups/candidate-teams/`, {
+    params: scope,
+  });
+  return response.data.teams;
+};
+
+export const createGroup = async (
+  data: SaveGroupRequest & GroupScope,
+): Promise<Group> => {
+  const response = await api.post(`/groups/create/`, data);
+  return response.data.group;
+};
+
+export const updateGroup = async (
+  groupId: string,
+  data: Partial<SaveGroupRequest>,
+): Promise<Group> => {
+  const response = await api.patch(`/groups/${groupId}/`, data);
+  return response.data.group;
+};
+
+export const deleteGroup = async (groupId: string): Promise<void> => {
+  await api.delete(`/groups/${groupId}/delete/`);
+};
+
+// Competitions listed on each league's standings page
+export const fetchStandingsPage = async (
+  league: string,
+): Promise<StandingsPage> => {
+  const response = await api.get(`/standings-pages/${league}/`);
+  return response.data;
+};
+
+// Replaces the page's list; names must be existing competitions
+export const saveStandingsPage = async (
+  league: string,
+  competitionNames: string[],
+): Promise<StandingsPage> => {
+  const response = await api.put(`/standings-pages/${league}/`, {
+    competition_names: competitionNames,
+  });
+  return response.data;
+};
+
+// Playoff brackets (single elimination, League Standings)
+export interface PlayoffTeam {
+  id: string;
+  name: string;
+  picture: string | null;
+}
+
+export interface PlayoffMatch {
+  id: string;
+  date: string;
+  status: "scheduled" | "in_progress" | "completed" | "cancelled";
+  team1: PlayoffTeam;
+  team2: PlayoffTeam;
+  score_team1: number;
+  score_team2: number;
+  winner_id: string | null;
+  competition_name: string | null;
+}
+
+export interface PlayoffSlot {
+  round: number; // 1 is the first round
+  position: number; // 1 is the top of the round
+  match: PlayoffMatch | null;
+  bye_team: PlayoffTeam | null; // advances without a match (round 1 only)
+}
+
+export interface PlayoffBracket {
+  id: string;
+  team_count: number;
+  rounds: number;
+  byes_needed: number;
+  round_names: string[]; // first round to final
+  // Filled slots only; round r has 2^(rounds - r) slots, the rest are TBD
+  slots: PlayoffSlot[];
+}
+
+export const getPlayoffBracket = async (
+  scope: GroupScope,
+): Promise<PlayoffBracket | null> => {
+  const response = await api.get(`/playoffs/`, { params: scope });
+  return response.data.bracket;
+};
+
+// Creates the bracket or resizes it; shrinking removes slots that don't fit
+export const savePlayoffBracket = async (
+  data: GroupScope & { team_count: number },
+): Promise<{ bracket: PlayoffBracket; slots_removed: number }> => {
+  const response = await api.post(`/playoffs/save/`, data);
+  return response.data;
+};
+
+export const deletePlayoffBracket = async (bracketId: string) => {
+  await api.delete(`/playoffs/${bracketId}/delete/`);
+};
+
+// Give match_id or bye_team_id; neither clears the slot
+export const setPlayoffSlot = async (
+  bracketId: string,
+  data: {
+    round: number;
+    position: number;
+    match_id?: string;
+    bye_team_id?: string;
+  },
+): Promise<PlayoffBracket> => {
+  const response = await api.put(`/playoffs/${bracketId}/slot/`, data);
+  return response.data.bracket;
+};
+
+// A season's matches, newest first; competition_id narrows to one competition
+export const listPlayoffCandidateMatches = async (params: {
+  season_id: string;
+  competition_id?: string;
+}): Promise<PlayoffMatch[]> => {
+  const response = await api.get(`/playoffs/candidate-matches/`, { params });
+  return response.data.matches;
 };
 
 export const deleteCompetition = async (
@@ -604,12 +790,7 @@ export interface SyncReviewMatch {
 }
 
 export type SyncTier =
-  | "live"
-  | "overdue"
-  | "imminent"
-  | "today"
-  | "upcoming"
-  | "straggler";
+  "live" | "overdue" | "imminent" | "today" | "upcoming" | "straggler";
 
 // Health of the background match sync
 export interface SyncStatus {
@@ -1001,6 +1182,36 @@ export interface CompetitionQueryParams {
 
 export interface PublicCompetition {
   name: string;
+  // League page on its home platform; null if unknown
+  url: string | null;
+}
+
+export interface LeagueStanding {
+  seed: number; // shared by teams with identical records
+  team: {
+    id: string;
+    name: string;
+    picture: string | null;
+    school_name: string | null;
+  };
+  wins: number;
+  losses: number;
+  played: number;
+}
+
+export interface LeagueStandingsResponse {
+  competition_name: string;
+  url: string | null;
+  // Top teams per group that make playoffs; null if not set
+  playoff_spots: number | null;
+  playoffs: PlayoffBracket | null;
+  season: { id: string; name: string };
+  groups: {
+    id: string;
+    name: string;
+    tiebreaker: GroupTiebreaker;
+    standings: LeagueStanding[]; // best record first
+  }[];
 }
 
 export interface SeasonQueryParams {
@@ -1112,6 +1323,31 @@ export const fetchPublicCompetitions = async (
   const response = await api.get(
     `/public/competitions${queryString ? `?${queryString}` : ""}`,
   );
+  return response.data;
+};
+
+export const fetchPublicLeagueStandings = async (params: {
+  season_id: string;
+  competition_name: string;
+}): Promise<LeagueStandingsResponse> => {
+  const queryString = convertToQueryString(params);
+  const response = await api.get(`/public/league-standings?${queryString}`);
+  return response.data;
+};
+
+export interface StandingsPage {
+  league: string;
+  // In display order
+  competition_names: string[];
+}
+
+// With season_id, only competitions with groups or playoffs that season
+export const fetchPublicStandingsPage = async (params: {
+  league: string;
+  season_id?: string;
+}): Promise<StandingsPage> => {
+  const queryString = convertToQueryString(params);
+  const response = await api.get(`/public/standings-page?${queryString}`);
   return response.data;
 };
 

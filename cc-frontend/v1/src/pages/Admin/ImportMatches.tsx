@@ -685,6 +685,8 @@ function SelectOrCreateEvent({
 function MetadataForm({
   competitionName,
   setCompetitionName,
+  competitionUrl,
+  setCompetitionUrl,
   championshipId,
   setChampionshipId,
   platform,
@@ -694,6 +696,8 @@ function MetadataForm({
 }: {
   competitionName: string;
   setCompetitionName: (name: string) => void;
+  competitionUrl: string;
+  setCompetitionUrl: (url: string) => void;
   championshipId: string;
   setChampionshipId: (id: string) => void;
   platform: string;
@@ -734,6 +738,25 @@ function MetadataForm({
             placeholder="Competition Name"
             className="max-w-xl"
           />
+        </div>
+
+        <div>
+          <Label htmlFor="competitionUrl">
+            Original Platform URL (Optional)
+          </Label>
+          <Input
+            id="competitionUrl"
+            type="url"
+            value={competitionUrl}
+            onChange={(e) => setCompetitionUrl(e.target.value)}
+            placeholder="https://..."
+            className="max-w-xl"
+          />
+          <p className="text-muted-foreground mt-1 text-xs">
+            Linked from League Standings as "View on Original Platform".
+            {platform === "faceit" &&
+              " Leave blank to use the FACEIT championship page."}
+          </p>
         </div>
 
         {/* Show ID type selector for LeagueSpot event imports */}
@@ -1428,6 +1451,7 @@ function NewImport() {
   const [eventId, setEventId] = useState("");
   const [eventName, setEventName] = useState("");
   const [competitionName, setCompetitionName] = useState("");
+  const [competitionUrl, setCompetitionUrl] = useState("");
   const [championshipId, setChampionshipId] = useState(""); // Faceit/Leaguespot ID
   const [leagueSpotIdType, setLeagueSpotIdType] = useState("season"); // "season" or "stage"
   const [previewData, setPreviewData] = useState<RawPayload>(null);
@@ -1579,6 +1603,7 @@ function NewImport() {
           import_type: eventType as "league" | "event",
           source_id: championshipId,
           source_id_type: leagueSpotSourceIdType(eventType, leagueSpotIdType),
+          competition_url: competitionUrl.trim() || undefined,
         });
 
         // Build detailed message
@@ -1713,6 +1738,8 @@ function NewImport() {
             <MetadataForm
               competitionName={competitionName}
               setCompetitionName={setCompetitionName}
+              competitionUrl={competitionUrl}
+              setCompetitionUrl={setCompetitionUrl}
               championshipId={championshipId}
               setChampionshipId={setChampionshipId}
               platform={platform}
@@ -1729,6 +1756,8 @@ function NewImport() {
             <MetadataForm
               competitionName={competitionName}
               setCompetitionName={setCompetitionName}
+              competitionUrl={competitionUrl}
+              setCompetitionUrl={setCompetitionUrl}
               championshipId={championshipId}
               setChampionshipId={setChampionshipId}
               platform={platform}

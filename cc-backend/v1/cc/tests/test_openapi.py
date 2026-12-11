@@ -15,12 +15,17 @@ from jsonschema import Draft202012Validator
 from rest_framework.test import APIClient
 
 from cc.models import (
+    Competition,
     CustomEvent,
     Event,
     EventMatch,
+    Group,
     Match,
     Participant,
+    PlayoffBracket,
+    PlayoffSlot,
     Player,
+    StandingsPageCompetition,
 )
 
 from .helpers import past_season
@@ -227,6 +232,42 @@ class ResponsesMatchSchemaTests(PublicFixtures, TestCase):
         data = self.assert_matches_schema("public_event_detail", args=[self.event.id])
         self.assertIn("custom_details", data)
 
+    def test_league_standings(self):
+        self.competition.url = "https://example.com/league"
+        self.competition.playoff_spots = 1
+        self.competition.save()
+        group = Group.objects.create(
+            name="Group A", competition=self.competition, season=self.season
+        )
+        group.teams.set([self.alpha, self.bravo])
+        bracket = PlayoffBracket.objects.create(
+            competition=self.competition, season=self.season, team_count=3
+        )
+        PlayoffSlot.objects.create(
+            bracket=bracket, round=1, position=1, match=Match.objects.first()
+        )
+        PlayoffSlot.objects.create(
+            bracket=bracket, round=1, position=2, bye_team=self.charlie
+        )
+        data = self.assert_matches_schema(
+            "public_league_standings",
+            f"season_id={self.season.id}&competition_name={self.competition.name}",
+        )
+        self.assertTrue(data["groups"][0]["standings"])
+        self.assertEqual(len(data["playoffs"]["slots"]), 2)
+
+    def test_standings_page(self):
+        Group.objects.create(
+            name="Group A", competition=self.competition, season=self.season
+        )
+        StandingsPageCompetition.objects.create(
+            league="pcl", competition_name=self.competition.name
+        )
+        data = self.assert_matches_schema(
+            "public_standings_page", f"league=pcl&season_id={self.season.id}"
+        )
+        self.assertEqual(data["competition_names"], [self.competition.name])
+
     def test_every_documented_endpoint_has_a_test_here(self):
         documented = {
             operation["operationId"]
@@ -238,6 +279,7 @@ class ResponsesMatchSchemaTests(PublicFixtures, TestCase):
             "list_competitions", "list_rankings", "list_ranking_items",
             "get_team_current_ranking", "get_team_ranking_history",
             "get_team_recent_form", "list_events", "get_event",
+            "get_league_standings", "get_standings_page",
         }
         self.assertEqual(
             documented, expected, "Add a response test above for each new endpoint"

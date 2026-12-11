@@ -9,6 +9,8 @@ import {
   fetchPublicPlayers,
   fetchPublicMatches,
   fetchPublicCompetitions,
+  fetchPublicLeagueStandings,
+  fetchPublicStandingsPage,
   fetchPublicSeasons,
   fetchPublicRankings,
   fetchPublicRankingItems,
@@ -186,6 +188,38 @@ export function usePublicCompetitions(
     queryFn: () => fetchPublicCompetitions(params),
     staleTime: DEFAULT_STALE_TIME,
     ...options,
+  });
+}
+
+export function useLeagueStandings(
+  seasonId: string | undefined,
+  competitionName: string | undefined,
+  options: QueryOptions<typeof fetchPublicLeagueStandings> = {},
+) {
+  return useQuery({
+    queryKey: ["public", "league-standings", seasonId, competitionName],
+    queryFn: () =>
+      fetchPublicLeagueStandings({
+        season_id: seasonId!,
+        competition_name: competitionName!,
+      }),
+    staleTime: DEFAULT_STALE_TIME,
+    ...options,
+    enabled: !!seasonId && !!competitionName && options.enabled !== false,
+  });
+}
+
+export function usePublicStandingsPage(
+  league: string,
+  seasonId: string | undefined,
+  options: QueryOptions<typeof fetchPublicStandingsPage> = {},
+) {
+  return useQuery({
+    queryKey: ["public", "standings-page", league, seasonId],
+    queryFn: () => fetchPublicStandingsPage({ league, season_id: seasonId! }),
+    staleTime: DEFAULT_STALE_TIME,
+    ...options,
+    enabled: !!seasonId && options.enabled !== false,
   });
 }
 

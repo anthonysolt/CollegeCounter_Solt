@@ -368,6 +368,9 @@ seasons_schema = public_schema(
 
 class CompetitionName(serializers.Serializer):
     name = serializers.CharField()
+    url = serializers.URLField(
+        allow_null=True, help_text="The league's page on its home platform"
+    )
 
 
 class CompetitionNames(serializers.Serializer):
@@ -556,4 +559,134 @@ team_recent_form_schema = public_schema(
             "limit", OpenApiTypes.INT, description="Completed matches, at most 5 (default 3)"
         ),
     ],
+)
+
+
+# --- League standings ------------------------------------------------------
+
+
+class StandingsTeam(TeamWithPicture):
+    school_name = serializers.CharField(allow_null=True)
+
+
+class Standing(serializers.Serializer):
+    seed = serializers.IntegerField(help_text="Teams with identical records share a seed")
+    team = StandingsTeam()
+    wins = serializers.IntegerField()
+    losses = serializers.IntegerField()
+    played = serializers.IntegerField()
+
+
+class StandingsGroup(Ref):
+    tiebreaker = serializers.ChoiceField(choices=["overall_record", "necc"])
+    standings = Standing(many=True, help_text="Best record first")
+
+
+class PlayoffMatch(serializers.Serializer):
+    id = serializers.UUIDField()
+    date = serializers.DateTimeField()
+    status = serializers.ChoiceField(choices=MATCH_STATUSES)
+    team1 = TeamWithPicture()
+    team2 = TeamWithPicture()
+    score_team1 = serializers.IntegerField()
+    score_team2 = serializers.IntegerField()
+    winner_id = serializers.UUIDField(allow_null=True)
+    competition_name = serializers.CharField(allow_null=True)
+
+
+class PlayoffSlot(serializers.Serializer):
+    round = serializers.IntegerField(help_text="1 is the first round")
+    position = serializers.IntegerField(help_text="1 is the top of the round")
+    match = PlayoffMatch(allow_null=True)
+    bye_team = TeamWithPicture(
+        allow_null=True, help_text="Advances without a match (first round only)"
+    )
+
+
+class PlayoffBracket(serializers.Serializer):
+    id = serializers.UUIDField()
+    team_count = serializers.IntegerField()
+    rounds = serializers.IntegerField()
+    byes_needed = serializers.IntegerField()
+    round_names = serializers.ListField(
+        child=serializers.CharField(), help_text="First round to final"
+    )
+    slots = PlayoffSlot(
+        many=True,
+        help_text=(
+            "Filled slots only; round r has 2^(rounds - r) slots and the "
+            "missing ones are still to be decided"
+        ),
+    )
+
+
+class LeagueStandings(serializers.Serializer):
+    competition_name = serializers.CharField()
+    url = serializers.URLField(
+        allow_null=True, help_text="The league's page on its home platform"
+    )
+    playoff_spots = serializers.IntegerField(
+        allow_null=True,
+        help_text="How many teams at the top of each group make playoffs",
+    )
+    playoffs = PlayoffBracket(
+        allow_null=True, help_text="Single-elimination playoff bracket, if set up"
+    )
+    season = SeasonRef()
+    groups = StandingsGroup(many=True)
+
+
+league_standings_schema = public_schema(
+    "get_league_standings",
+    "Get a league's group standings for a season",
+    LeagueStandings,
+    [
+        uuid_param("season_id", "The season", required=True),
+        OpenApiParameter(
+            "competition_name",
+            OpenApiTypes.STR,
+            required=True,
+            description="Exact competition name, ignoring case (see /competitions)",
+        ),
+    ],
+    errors=(400, 404),
+    description=(
+        "Records count every completed match a team played in the competition "
+        "that season. Groups are set up by admins; a league without any has "
+        "an empty `groups` list."
+    ),
+)
+
+
+# --- Standings pages -------------------------------------------------------
+
+
+class StandingsPage(serializers.Serializer):
+    league = serializers.CharField()
+    competition_names = serializers.ListField(
+        child=serializers.CharField(),
+        help_text="In display order; get each one's standings from /league-standings",
+    )
+
+
+standings_page_schema = public_schema(
+    "get_standings_page",
+    "List the competitions on a league's standings page",
+    StandingsPage,
+    [
+        OpenApiParameter(
+            "league",
+            OpenApiTypes.STR,
+            required=True,
+            description='The page\'s league, e.g. "pcl"',
+        ),
+        uuid_param(
+            "season_id", "Only competitions with groups or playoffs this season"
+        ),
+    ],
+    errors=(400, 404),
+    description=(
+        "Chosen by admins for each of the site's league pages. An unknown "
+        "league has an empty list."
+    ),
 )
